@@ -4,7 +4,7 @@
  */
 import type { BridgeStatus, DeviceState, Kind } from "../../plugin/src/bridge";
 
-/** One device in the tray icon: green, red with a slash, or grey when there is nothing to report. */
+/** One device in the tray icon: on (solid), off (slashed), or idle (faint) when there is nothing to report. */
 export type Light = "on" | "off" | "idle";
 
 /** The tray icon shows the microphone and the camera side by side. */
@@ -33,16 +33,12 @@ const LIGHT: Record<DeviceState, Light> = { on: "on", off: "off", unknown: "idle
 
 /**
  * Path of the image for `icon` under assets/tray, without the ".png" (see scripts/make-icons.mjs).
- * macOS gets the wide layout, and template images where neither device has a colour; Windows and
- * Linux trays only take a square.
+ * macOS gets the wide layout as template images, tinted by the menu bar; Windows and Linux trays
+ * only take a square and do not tint, so theirs are drawn in colour.
  */
 export function iconFile(icon: TrayIcon, platform: string): string {
-	const dir = platform === "darwin" ? "wide" : "square";
-	if (icon.mic === "idle" && icon.camera === "idle") {
-		const name = icon.connected ? "idle" : "disconnected";
-		return `${dir}/${platform === "darwin" ? `${name}Template` : name}`;
-	}
-	return `${dir}/mic-${icon.mic}_cam-${icon.camera}`;
+	const name = `mic-${icon.mic}_cam-${icon.camera}`;
+	return platform === "darwin" ? `wide/${name}Template` : `square/${name}`;
 }
 
 export function trayModel(status: BridgeStatus, system: SystemMicState): TrayModel {

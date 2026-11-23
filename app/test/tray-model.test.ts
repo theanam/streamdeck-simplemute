@@ -50,15 +50,14 @@ describe("trayModel", () => {
 });
 
 describe("iconFile", () => {
-	it("uses the wide layout and template images on macOS", () => {
-		expect(iconFile({ mic: "off", camera: "on", connected: true }, "darwin")).toBe("wide/mic-off_cam-on");
-		expect(iconFile({ mic: "idle", camera: "idle", connected: true }, "darwin")).toBe("wide/idleTemplate");
-		expect(iconFile({ mic: "idle", camera: "idle", connected: false }, "darwin")).toBe("wide/disconnectedTemplate");
+	it("uses the wide template images on macOS", () => {
+		expect(iconFile({ mic: "off", camera: "on", connected: true }, "darwin")).toBe("wide/mic-off_cam-onTemplate");
+		expect(iconFile({ mic: "idle", camera: "idle", connected: false }, "darwin")).toBe("wide/mic-idle_cam-idleTemplate");
 	});
 
-	it("uses the square layout elsewhere", () => {
+	it("uses the coloured square layout elsewhere", () => {
 		expect(iconFile({ mic: "on", camera: "idle", connected: false }, "win32")).toBe("square/mic-on_cam-idle");
-		expect(iconFile({ mic: "idle", camera: "idle", connected: false }, "linux")).toBe("square/disconnected");
+		expect(iconFile({ mic: "idle", camera: "idle", connected: true }, "linux")).toBe("square/mic-idle_cam-idle");
 	});
 
 	it("has a rendered image, with its @2x, for every state on every platform", () => {

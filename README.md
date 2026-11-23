@@ -49,7 +49,7 @@ Both stores update automatically: the Stream Deck app updates Marketplace plugin
 
 ## Desktop app
 
-No Stream Deck? The SimpleMute desktop app does the same job from the system tray (the menu bar on macOS). Its icon shows the microphone and the camera, each green when on, red with a slash when off and grey when there is nothing to report. Its menu toggles the microphone, camera and screen share or leaves the meeting, and you can give each of those a global hotkey that works in every app.
+No Stream Deck? The SimpleMute desktop app does the same job from the system tray (the menu bar on macOS). Its icon shows the microphone and the camera: solid when on, slashed when off, faint when there is nothing to report. Its menu toggles the microphone, camera and screen share or leaves the meeting, and you can give each of those a global hotkey that works in every app.
 
 1. Add the [browser extension](https://chromewebstore.google.com/detail/simplemute-for-stream-dec/aioaipbckipbgkgmhagngbchpcbhoemm), the same one the Stream Deck plugin uses.
 2. Start the app. The first launch opens its settings window; later it is under **Hotkeys and settings…** in the tray menu.
