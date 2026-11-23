@@ -16,7 +16,7 @@ import { createSystemMic } from "../../plugin/src/system-mic";
 import { formatAccelerator, isValidAccelerator } from "./hotkeys";
 import { type AppState, CHANNELS } from "./ipc";
 import { KINDS, loadSettings, saveSettings, type Settings, withHotkey } from "./settings";
-import { type SystemMicState, type TrayIcon, trayModel } from "./tray-model";
+import { iconFile, type SystemMicState, trayModel } from "./tray-model";
 
 const EXTENSION_URL = "https://chromewebstore.google.com/detail/simplemute-for-stream-dec/aioaipbckipbgkgmhagngbchpcbhoemm";
 const SYSTEM_POLL_MS = 2_000;
@@ -37,7 +37,8 @@ let bridge: Bridge;
 const systemMic = createSystemMic();
 let system: SystemMicState = { supported: systemMic.supported, muted: null };
 let tray: Tray | null = null;
-let shownIcon: TrayIcon | null = null;
+/** File of the icon the tray currently shows, so it is only swapped when it changes. */
+let shownIcon: string | null = null;
 let window: BrowserWindow | null = null;
 let hotkeysPaused = false;
 let failedHotkeys: Kind[] = [];
@@ -81,14 +82,12 @@ function applyHotkeys(): void {
 
 // ---- tray -------------------------------------------------------------------------------------------
 
-function iconFor(name: TrayIcon) {
-	const dir = path.join(__dirname, "..", "assets", "tray");
-	// macOS: the states without a colour of their own are template images, which follow the menu bar.
-	const template = isMac && (name === "idle" || name === "disconnected");
+function loadIcon(file: string) {
 	// Linux trays do not pick the @2x file themselves; hand them the large one to scale down.
-	const file = template ? `${name}Template.png` : process.platform === "linux" ? `${name}@2x.png` : `${name}.png`;
-	const image = nativeImage.createFromPath(path.join(dir, file));
-	if (template) image.setTemplateImage(true);
+	const suffix = process.platform === "linux" ? "@2x.png" : ".png";
+	const image = nativeImage.createFromPath(path.join(__dirname, "..", "assets", "tray", file + suffix));
+	// macOS: the icons without a colour of their own are template images, which follow the menu bar.
+	if (file.endsWith("Template")) image.setTemplateImage(true);
 	return image;
 }
 
@@ -119,9 +118,10 @@ function buildMenu(): Menu {
 function render(): void {
 	if (!tray) return;
 	const model = trayModel(bridge.status, system);
-	if (model.icon !== shownIcon) {
-		shownIcon = model.icon;
-		tray.setImage(iconFor(model.icon));
+	const file = iconFile(model.icon, process.platform);
+	if (file !== shownIcon) {
+		shownIcon = file;
+		tray.setImage(loadIcon(file));
 	}
 	tray.setToolTip(model.tooltip);
 	tray.setContextMenu(buildMenu());
@@ -239,8 +239,8 @@ if (!app.requestSingleInstanceLock()) {
 		registerIpc();
 		applyHotkeys();
 
-		tray = new Tray(iconFor("disconnected"));
-		shownIcon = "disconnected";
+		shownIcon = iconFile({ mic: "idle", camera: "idle", connected: false }, process.platform);
+		tray = new Tray(loadIcon(shownIcon));
 		// Windows opens the menu on right-click only; make the usual left-click work too.
 		if (process.platform === "win32") tray.on("click", () => tray?.popUpContextMenu());
 		render();

@@ -4,7 +4,11 @@
  */
 import type { BridgeStatus, DeviceState, Kind } from "../../plugin/src/bridge";
 
-export type TrayIcon = "on" | "off" | "idle" | "disconnected";
+/** One device in the tray icon: green, red with a slash, or grey when there is nothing to report. */
+export type Light = "on" | "off" | "idle";
+
+/** The tray icon shows the microphone and the camera side by side. */
+export type TrayIcon = { mic: Light; camera: Light; connected: boolean };
 
 /** The OS default input, used for the mic when no meeting is running (see plugin/src/system-mic.ts). */
 export type SystemMicState = { supported: boolean; muted: boolean | null };
@@ -25,12 +29,27 @@ const MIC_LABEL: Record<DeviceState, string> = { on: "Mute microphone", off: "Un
 const CAMERA_LABEL: Record<DeviceState, string> = { on: "Turn camera off", off: "Turn camera on", unknown: "Toggle camera" };
 const SHARE_LABEL: Record<DeviceState, string> = { on: "Stop sharing screen", off: "Share screen", unknown: "Share screen" };
 const WORD: Record<DeviceState, string> = { on: "on", off: "off", unknown: "unknown" };
+const LIGHT: Record<DeviceState, Light> = { on: "on", off: "off", unknown: "idle" };
+
+/**
+ * Path of the image for `icon` under assets/tray, without the ".png" (see scripts/make-icons.mjs).
+ * macOS gets the wide layout, and template images where neither device has a colour; Windows and
+ * Linux trays only take a square.
+ */
+export function iconFile(icon: TrayIcon, platform: string): string {
+	const dir = platform === "darwin" ? "wide" : "square";
+	if (icon.mic === "idle" && icon.camera === "idle") {
+		const name = icon.connected ? "idle" : "disconnected";
+		return `${dir}/${platform === "darwin" ? `${name}Template` : name}`;
+	}
+	return `${dir}/mic-${icon.mic}_cam-${icon.camera}`;
+}
 
 export function trayModel(status: BridgeStatus, system: SystemMicState): TrayModel {
 	if (status.inMeeting) {
 		const site = (status.site && SITE_NAMES[status.site]) || "Meeting";
 		return {
-			icon: status.mic === "unknown" ? "idle" : status.mic,
+			icon: { mic: LIGHT[status.mic], camera: LIGHT[status.camera], connected: true },
 			headline: site,
 			tooltip: `SimpleMute: ${site}, mic ${WORD[status.mic]}, camera ${WORD[status.camera]}`,
 			items: [
@@ -45,7 +64,8 @@ export function trayModel(status: BridgeStatus, system: SystemMicState): TrayMod
 	const systemKnown = system.supported && system.muted !== null;
 	const headline = status.connected ? "No meeting open" : "Browser extension not connected";
 	return {
-		icon: systemKnown ? (system.muted ? "off" : "on") : status.connected ? "idle" : "disconnected",
+		// No meeting: the mic shows the system input where that can be read; there is no camera to show.
+		icon: { mic: systemKnown ? (system.muted ? "off" : "on") : "idle", camera: "idle", connected: status.connected },
 		headline,
 		tooltip: `SimpleMute: ${headline.toLowerCase()}` + (systemKnown ? `, system mic ${system.muted ? "muted" : "on"}` : ""),
 		items: [
