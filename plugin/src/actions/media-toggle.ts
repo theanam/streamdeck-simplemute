@@ -2,6 +2,7 @@ import streamDeck, { action, type KeyDownEvent, SingletonAction, type WillAppear
 
 import type { Bridge, BridgeStatus, Kind, ToggleKind } from "../bridge";
 import { PLUGIN_UUID } from "../config";
+import { press } from "../controls";
 import type { KeyImages } from "../icons";
 import type { SystemMic } from "../system-mic";
 
@@ -105,7 +106,7 @@ abstract class ToggleKey extends MeetingKey {
 	protected abstract override readonly kind: ToggleKind;
 
 	protected act(): Promise<boolean> {
-		return this.bridge.toggle(this.kind);
+		return press(this.kind, this.bridge);
 	}
 }
 
@@ -145,17 +146,13 @@ export class ToggleMic extends MeetingKey {
 	}
 
 	protected async act(): Promise<boolean> {
-		if (this.bridge.status.inMeeting) {
-			return this.bridge.toggle("mic");
-		}
-		if (!this.systemMic.supported) {
+		const inMeeting = this.bridge.status.inMeeting;
+		if (!inMeeting && !this.systemMic.supported) {
 			streamDeck.logger.warn("No meeting running and system input mute is not supported on this platform");
 			return false;
 		}
-		const muted = await this.systemMic.getMuted();
-		if (muted === null) return false;
-		const ok = await this.systemMic.setMuted(!muted);
-		await this.#refreshSystem();
+		const ok = await press("mic", this.bridge, this.systemMic);
+		if (!inMeeting) await this.#refreshSystem();
 		return ok;
 	}
 
@@ -197,6 +194,6 @@ export class LeaveMeeting extends MeetingKey {
 	protected readonly kind = "leave";
 
 	protected act(): Promise<boolean> {
-		return this.bridge.leave();
+		return press("leave", this.bridge);
 	}
 }

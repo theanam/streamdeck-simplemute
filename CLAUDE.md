@@ -28,7 +28,8 @@ After the script finishes, upload the packages to the stores by hand (Chrome Web
 
 ## Versions
 
-- The extension `version` and the plugin `Version` always move together: `0.2.0` and `0.2.0.0`.
+- The extension `version`, the plugin `Version` and the desktop app's `version` (`app/package.json`) always move together: `0.2.0`, `0.2.0.0` and `0.2.0`. `npm run release` bumps all three.
+- Desktop app installers are built per OS with `npm run dist` in `app/` and are not committed (`app/release/` is ignored).
 - Both stores reject re-uploads of a version they have already seen, so every upload needs a bump.
 - The packaged builds under `store/` are committed and must match the tagged version; `npm run release` keeps that true. Do not commit packages built outside a release.
 
@@ -42,11 +43,16 @@ After the script finishes, upload the packages to the stores by hand (Chrome Web
 ## Code
 
 - The extension is plain JavaScript with no build step; do not add a bundler, options page, analytics or permissions without asking.
+- Every extension change means a new Chrome Web Store review. Solve things in the plugin or the app when that is possible, and ask before changing shipped extension files (tests are fine).
+- The desktop app (`app/`) and the plugin are both optional and independent: each must work with only the extension, and together. Neither may require the other.
+- `plugin/src/bridge.ts`, `peers.ts`, `controls.ts`, `system-mic.ts` and `config.ts` are shared by the plugin and the app. Keep them free of Stream Deck SDK and Electron imports; put behaviour both hosts need there, not in `app/` or `plugin/src/actions/`.
+- The app listens on `DESKTOP_PORTS` (the fallback ports) so the plugin keeps 51234 and the extension reaches the plugin first. Host-to-host links (`peers.ts`) use the extension's protocol unchanged, so they work toward any released plugin.
+- App logic that can be pure (`tray-model.ts`, `hotkeys.ts`, `settings.ts`) stays free of Electron imports and is unit-tested; `main.ts` is wiring.
 - The plugin bridge (`plugin/src/bridge.ts`) must stay free of Stream Deck SDK imports so it is testable in plain Node.
 - Site adapters (`extension/content/*.js`) are the files most likely to need changes; every selector change comes with a jsdom fixture in `extension/test/`.
 - Nothing in the extension may surface as an error in `chrome://extensions`; failures are retried quietly at debug level.
 - Nothing the plugin owns may keep the Node process alive (`unref` servers, sockets and timers), so a stopped plugin exits.
-- The port list appears in exactly two places: `BRIDGE_PORTS` in `plugin/src/config.ts` and `PORTS` in `extension/background.js`.
+- The port list appears in exactly two places: `BRIDGE_PORTS` in `plugin/src/config.ts` and `PORTS` in `extension/background.js`. `DESKTOP_PORTS` is derived from `BRIDGE_PORTS`, never written out.
 - The popup (`extension/popup.*`) is the only UI; it needs no extra permissions and asks the worker for status over `sdmc:status`.
 
 ## Workspace

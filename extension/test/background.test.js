@@ -216,7 +216,8 @@ describe("background service worker", () => {
 	it("says hello with a persisted clientId and clears the badge", async () => {
 		expect(typeof mock.storage.clientId).toBe("string");
 		expect(mock.storage.clientId).toMatch(/^[0-9a-f-]{36}$/);
-		expect(mock.chrome.action.setBadgeText).toHaveBeenLastCalledWith({ text: "" });
+		// The badge clears on the plugin's welcome, which arrives a moment after the hello goes out.
+		await waitFor(() => mock.chrome.action.setBadgeText.mock.lastCall?.[0]?.text === "", "badge to clear");
 		expect(bridge.status).toMatchObject({ connected: true, inMeeting: false });
 	});
 

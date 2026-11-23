@@ -1,0 +1,63 @@
+{
+	"name": "simplemute-app",
+	"productName": "SimpleMute",
+	"version": "0.2.0",
+	"private": true,
+	"description": "Tray app that shows meeting mic state and toggles mic, camera and screen share in browser meetings with global hotkeys.",
+	"author": "Anam Ahmed",
+	"homepage": "https://github.com/theanam/streamdeck-simplemute",
+	"main": "dist/main.js",
+	"scripts": {
+		"build": "node build.mjs",
+		"start": "node build.mjs && electron .",
+		"typecheck": "tsc --noEmit",
+		"test": "vitest run",
+		"icons": "node scripts/make-icons.mjs",
+		"dist": "node build.mjs && electron-builder"
+	},
+	"devDependencies": {
+		"@resvg/resvg-js": "^2.6.2",
+		"@types/node": "~24.1.0",
+		"@types/ws": "^8.18.1",
+		"electron": "^39.0.0",
+		"electron-builder": "^26.0.12",
+		"esbuild": "^0.25.0",
+		"typescript": "^5.2.2",
+		"vitest": "^3.2.4",
+		"ws": "^8.19.0"
+	},
+	"build": {
+		"appId": "co.anam.simplemute.desktop",
+		"productName": "SimpleMute",
+		"files": [
+			"dist/**",
+			"ui/**",
+			"assets/**",
+			"package.json"
+		],
+		"directories": {
+			"output": "release"
+		},
+		"icon": "../plugin/co.anam.simplemute.sdPlugin/imgs/plugin/marketplace@2x.png",
+		"mac": {
+			"category": "public.app-category.productivity",
+			"target": [
+				"dmg"
+			],
+			"extendInfo": {
+				"LSUIElement": true
+			}
+		},
+		"win": {
+			"target": [
+				"nsis"
+			]
+		},
+		"linux": {
+			"target": [
+				"AppImage"
+			],
+			"category": "Utility"
+		}
+	}
+}

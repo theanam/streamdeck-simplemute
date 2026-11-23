@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en">
+<head>
+	<meta charset="utf-8">
+	<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'">
+	<title>SimpleMute</title>
+	<link rel="stylesheet" href="settings.css">
+</head>
+<body>
+	<header>
+		<span id="dot" class="dot" aria-hidden="true"></span>
+		<div>
+			<h1 id="headline">SimpleMute</h1>
+			<p id="detail" class="muted"></p>
+		</div>
+	</header>
+
+	<section id="setup" class="notice" hidden>
+		<p>SimpleMute controls meetings through its browser extension. Add it to Chrome, Edge, Brave or Arc, once per browser profile.</p>
+		<button id="get-extension" type="button">Get the browser extension</button>
+	</section>
+
+	<section>
+		<h2>Hotkeys</h2>
+		<p class="muted">They work in every app. Click a field, then press the keys.</p>
+		<div id="hotkeys"></div>
+	</section>
+
+	<section id="login-section">
+		<label class="check"><input id="login" type="checkbox"> Start SimpleMute when I log in</label>
+	</section>
+
+	<footer id="footer" class="muted"></footer>
+	<script src="../dist/settings.js"></script>
+</body>
+</html>

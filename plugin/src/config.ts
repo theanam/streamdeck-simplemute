@@ -50,3 +50,19 @@ export function isAllowedOrigin(origin: string | undefined): boolean {
 	}
 	return /^chrome-extension:\/\/[a-p]{32}$/.test(origin);
 }
+
+/** How often a host looks for another SimpleMute host on the other ports (see `peers.ts`). */
+export const PEER_SCAN_MS = 3_000;
+
+/**
+ * Origin a host presents when it connects to another host as a peer. It has the shape of an
+ * extension origin so that hosts released before peering existed accept it too.
+ */
+export const PEER_ORIGIN = `chrome-extension://${"p".repeat(32)}`;
+
+/**
+ * Ports the desktop app tries, in order: the fallback ports only. Leaving the first port to the
+ * Stream Deck plugin means the extension, which walks the list from the top, reaches the plugin
+ * first when both run and falls through to the app when it runs alone.
+ */
+export const DESKTOP_PORTS = BRIDGE_PORTS.slice(1);

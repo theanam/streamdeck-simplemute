@@ -1,12 +1,15 @@
 /**
- * Localhost WebSocket bridge between the plugin and the Chrome extension(s).
+ * Localhost WebSocket bridge between a SimpleMute host and the Chrome extension(s).
  *
- * The plugin is the server; each Chrome profile running the extension connects as one client.
- * This module deliberately has no Stream Deck SDK imports so it can be unit-tested in plain Node.
+ * The host (the Stream Deck plugin or the desktop tray app) is the server; each Chrome profile running
+ * the extension connects as one client. This module deliberately has no Stream Deck SDK or Electron
+ * imports, so both hosts share it and it can be unit-tested in plain Node.
  */
 import { EventEmitter } from "node:events";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { WebSocket, WebSocketServer } from "ws";
+
+import { PeerLinks } from "./peers";
 
 import {
 	BRIDGE_HOST,
@@ -45,6 +48,9 @@ export type BridgeStatus = {
 	share: DeviceState;
 };
 
+/** Which program is hosting the bridge; sent in `welcome` so the extension can name what it reached. */
+export type HostKind = "streamdeck" | "desktop";
+
 /** Minimal logger so the bridge can take the SDK logger without importing it. */
 export type BridgeLogger = {
 	debug(...data: unknown[]): unknown;
@@ -61,15 +67,25 @@ export type BridgeOptions = {
 	ports?: number[];
 	/** Reported to clients in the `welcome` message. */
 	version?: string;
+	/** Reported to clients in the `welcome` message; defaults to the Stream Deck plugin. */
+	hostKind?: HostKind;
 	commandTimeoutMs?: number;
 	heartbeatIntervalMs?: number;
 	retryMs?: number;
+	/**
+	 * Ports on which another SimpleMute host may be running (see `peers.ts`). Defaults to the port
+	 * list, and to none when a single `port` is given.
+	 */
+	peerPorts?: number[];
+	peerScanMs?: number;
 	logger?: BridgeLogger;
 };
 
 type Client = {
 	socket: WebSocket;
 	clientId: string | null;
+	/** True for another SimpleMute host relaying its own extension, false for an extension. */
+	peer: boolean;
 	state: MeetingState;
 	/** Monotonic sequence bumped when the client enters a meeting or reports focus while in one. */
 	lastActive: number;
@@ -91,6 +107,7 @@ export class Bridge extends EventEmitter {
 	readonly #host: string;
 	readonly #ports: number[];
 	readonly #version: string;
+	readonly #hostKind: HostKind;
 	/** Index into #ports of the next port to try. */
 	#portIndex = 0;
 	readonly #commandTimeoutMs: number;
@@ -108,16 +125,29 @@ export class Bridge extends EventEmitter {
 	#seq = 0;
 	#commandSeq = 0;
 	#status: BridgeStatus = DISCONNECTED;
+	#localState: MeetingState | null = null;
+	readonly #peers: PeerLinks;
 
 	constructor(options: BridgeOptions = {}) {
 		super();
 		this.#host = options.host ?? BRIDGE_HOST;
 		this.#ports = options.port !== undefined ? [options.port] : (options.ports ?? BRIDGE_PORTS);
 		this.#version = options.version ?? "0.0.0";
+		this.#hostKind = options.hostKind ?? "streamdeck";
 		this.#commandTimeoutMs = options.commandTimeoutMs ?? COMMAND_TIMEOUT_MS;
 		this.#heartbeatIntervalMs = options.heartbeatIntervalMs ?? HEARTBEAT_INTERVAL_MS;
 		this.#retryMs = options.retryMs ?? SERVER_RETRY_MS;
 		this.#log = options.logger ?? silentLogger;
+		this.#peers = new PeerLinks({
+			ports: options.peerPorts ?? (options.port !== undefined ? [] : this.#ports),
+			ownPort: () => (this.#http?.listening ? this.port : null),
+			localState: () => this.#localState,
+			run: (action, kind) => this.#command(action, kind, true),
+			clientId: () => `peer:${this.#hostKind}:${this.port}`,
+			version: this.#version,
+			scanMs: options.peerScanMs,
+			logger: this.#log,
+		});
 	}
 
 	/** Current status; `connected` is true when any client is connected, the rest describes the target client. */
@@ -131,9 +161,16 @@ export class Bridge extends EventEmitter {
 		return typeof address === "object" && address ? address.port : this.#ports[0];
 	}
 
-	/** Number of currently connected clients. */
+	/** Number of currently connected clients, extensions and peer hosts alike. */
 	get clientCount(): number {
 		return this.#clients.size;
+	}
+
+	/** Number of browser extensions connected directly to this host. */
+	get extensionCount(): number {
+		let n = 0;
+		for (const client of this.#clients.values()) if (!client.peer) n += 1;
+		return n;
 	}
 
 	/**
@@ -222,6 +259,7 @@ export class Bridge extends EventEmitter {
 			this.#retry = null;
 		}
 		this.#stopHeartbeat();
+		this.#peers.stop();
 		for (const pending of this.#pending.values()) {
 			clearTimeout(pending.timer);
 			pending.resolve(false);
@@ -257,8 +295,9 @@ export class Bridge extends EventEmitter {
 		return this.#command("leave", "leave");
 	}
 
-	#command(action: "toggle" | "leave", kind: Kind): Promise<boolean> {
-		const target = this.#pickTarget();
+	/** `localOnly` restricts the target to this host's own extensions; commands relayed from a peer use it. */
+	#command(action: "toggle" | "leave", kind: Kind, localOnly = false): Promise<boolean> {
+		const target = this.#pickTarget(localOnly);
 		if (!target || !target.state.inMeeting) {
 			this.#log.info(`${action} ${kind}: no target meeting (clients: ${this.#clients.size})`);
 			return Promise.resolve(false);
@@ -290,7 +329,7 @@ export class Bridge extends EventEmitter {
 	}
 
 	#onConnection(socket: WebSocket): void {
-		const client: Client = { socket, clientId: null, state: NO_MEETING, lastActive: 0, alive: true };
+		const client: Client = { socket, clientId: null, peer: false, state: NO_MEETING, lastActive: 0, alive: true };
 		this.#clients.set(socket, client);
 		this.#log.info(`Client connected (${this.#clients.size} total)`);
 
@@ -363,10 +402,11 @@ export class Bridge extends EventEmitter {
 		}
 
 		client.clientId = clientId;
-		this.#log.info(`hello from client ${clientId ?? "(no id)"} extension v${version}`);
+		client.peer = msg.peer === true;
+		this.#log.info(`hello from ${client.peer ? "peer host" : "client"} ${clientId ?? "(no id)"} v${version}`);
 		// Identifies this server as SimpleMute, so the extension can tell it apart from whatever else
 		// might answer on a fallback port.
-		this.#send(client, { type: "welcome", plugin: PLUGIN_UUID, version: this.#version, port: this.port });
+		this.#send(client, { type: "welcome", plugin: PLUGIN_UUID, host: this.#hostKind, version: this.#version, port: this.port });
 		this.#updateStatus();
 	}
 
@@ -412,9 +452,10 @@ export class Bridge extends EventEmitter {
 	// ---- target selection and status --------------------------------------------------------------
 
 	/** Prefer clients in a meeting; among those, the one most recently active. */
-	#pickTarget(): Client | null {
+	#pickTarget(localOnly = false): Client | null {
 		let best: Client | null = null;
 		for (const client of this.#clients.values()) {
+			if (localOnly && client.peer) continue;
 			if (!best) {
 				best = client;
 				continue;
@@ -440,6 +481,11 @@ export class Bridge extends EventEmitter {
 	}
 
 	#updateStatus(): void {
+		// What this host's own extensions report goes to peer hosts; null while it has none.
+		const local = this.#pickTarget(true);
+		this.#localState = local ? local.state : null;
+		this.#peers.sync();
+
 		const next = this.#computeStatus();
 		if (sameStatus(next, this.#status)) {
 			return;

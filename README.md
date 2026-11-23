@@ -47,6 +47,18 @@ The extension's toolbar icon shows a red `!` until it reaches the plugin, which 
 
 Both stores update automatically: the Stream Deck app updates Marketplace plugins and Chrome updates store extensions. If you installed from the files instead, new versions are on the [Releases page](https://github.com/theanam/streamdeck-simplemute/releases).
 
+## Desktop app
+
+No Stream Deck? The SimpleMute desktop app does the same job from the system tray (the menu bar on macOS). Its icon shows whether your microphone is live or muted, its menu toggles the microphone, camera and screen share or leaves the meeting, and you can give each of those a global hotkey that works in every app.
+
+1. Add the [browser extension](https://chromewebstore.google.com/detail/simplemute-for-stream-dec/aioaipbckipbgkgmhagngbchpcbhoemm), the same one the Stream Deck plugin uses.
+2. Start the app. The first launch opens its settings window; later it is under **Hotkeys and settings…** in the tray menu.
+3. Click a hotkey field and press the combination you want. Escape cancels; Backspace removes the hotkey. A hotkey needs Ctrl, Alt or Cmd/Win unless it is a function key, and a note appears under it if another app already holds the combination.
+
+The app runs on macOS, Windows and Linux. It does not need a Stream Deck or the plugin, and the plugin does not need the app. Run both and they find each other: keys, tray icon and hotkeys all follow the same meeting.
+
+There is no packaged download yet; until there is, build it as described under [Development](#development).
+
 ## Keys
 
 | Key | What it does |
@@ -71,7 +83,7 @@ A custom image set on the key in the Stream Deck app overrides these; remove it 
 
 ### Several meetings or profiles
 
-A key press always acts on exactly one meeting: the one you focused or joined most recently. That holds across tabs and across browser profiles, each of which keeps its own connection to the plugin.
+A key press always acts on exactly one meeting: the one you focused or joined most recently. That holds across tabs and across browser profiles, each of which keeps its own connection to the plugin. Hotkeys and the tray menu of the desktop app follow the same rule.
 
 ## How it works
 
@@ -96,9 +108,11 @@ The content script polls the meeting's mute, camera and share buttons a few time
 
 The plugin accepts connections only from a browser extension origin, so web pages cannot reach it.
 
+The desktop app runs the same server as the plugin, on port 51235 so that the plugin keeps 51234. The extension connects to the first SimpleMute server it finds, which is the plugin when both run. Whichever of the two has the extension also connects to the other and relays state and commands, so both stay in step with one extension connection.
+
 ## Privacy
 
-SimpleMute collects nothing. The only network traffic is between the plugin and the extension on `127.0.0.1`. See [PRIVACY.md](PRIVACY.md) for the full policy and the reason behind each browser permission.
+SimpleMute collects nothing. The only network traffic is between the plugin, the desktop app and the extension on `127.0.0.1`. See [PRIVACY.md](PRIVACY.md) for the full policy and the reason behind each browser permission.
 
 ## Limitations
 
@@ -107,6 +121,8 @@ SimpleMute collects nothing. The only network traffic is between the plugin and 
 - **Zoom** button labels are matched in English only. Meet works in any language. Teams support is experimental.
 - Native desktop apps (Zoom desktop, Teams desktop) are not supported.
 - No raise hand, no Stream Deck+ dials.
+- **Desktop app next to the plugin** needs a plugin version newer than 0.2.0. With 0.2.0 the Stream Deck keys work as before, but the app only sees the meeting if the extension happened to connect to the app first.
+- **Global hotkeys on Linux** depend on the desktop: they work under X11, and under Wayland only where the compositor lets apps register them.
 
 ## Troubleshooting
 
@@ -133,6 +149,15 @@ npx streamdeck dev                            # Stream Deck developer mode; need
 
 Quit and reopen the Stream Deck app after the first `link`. Load `extension/` unpacked in the browser as described under [Install](#install).
 
+The desktop app is in `app/` and shares the bridge with the plugin, so install the plugin's dependencies first:
+
+```sh
+cd plugin && npm install
+cd ../app && npm install
+npm start          # build and run from source
+npm run dist       # installer for the current OS under app/release/ (dmg, NSIS or AppImage)
+```
+
 Useful scripts:
 
 | Where | Script | What it does |
@@ -141,7 +166,9 @@ Useful scripts:
 | `plugin/` | `npm run watch` | rebuild and restart the plugin on every change |
 | `plugin/` | `npm run typecheck`, `npm run validate` | TypeScript and manifest checks |
 | `plugin/` | `npm run icons` | regenerate every key image and icon from SVG |
-| root | `npm test` | syntax check, extension tests (jsdom), worker integration test, bridge tests |
+| `app/` | `npm start`, `npm run dist` | run the desktop app from source; build its installer |
+| `app/` | `npm run typecheck`, `npm run icons` | TypeScript check; regenerate the tray icons from SVG |
+| root | `npm test` | syntax check, extension tests (jsdom), worker integration test, bridge and peer-link tests, app tests |
 | root | `npm run pack` | build the `.streamDeckPlugin` and the extension zip under `store/` |
 | root | `npm run assets:store` | regenerate store listing images |
 
@@ -154,10 +181,19 @@ plugin/                       Stream Deck plugin (TypeScript, @elgato/streamdeck
   src/plugin.ts               entry point
   src/config.ts               port, origin allowlist, timeouts, plugin UUID
   src/bridge.ts               WebSocket server and client tracking (no SDK imports, unit-tested)
+  src/peers.ts                links between the plugin and the desktop app when both run
+  src/controls.ts             what a key press or hotkey does
   src/system-mic.ts           macOS default-input mute
   src/actions/media-toggle.ts Mute, Camera, Share Screen, Leave Meeting keys
   scripts/make-icons.mjs      renders all PNGs from SVG
   co.anam.simplemute.sdPlugin/   manifest, built bin/plugin.js, generated imgs/
+app/                          Desktop tray app (Electron, TypeScript); uses plugin/src bridge, peers, controls, system-mic
+  src/main.ts                 tray, menu, global hotkeys, settings window
+  src/tray-model.ts           status → icon, tooltip and menu (unit-tested)
+  src/hotkeys.ts              key press → hotkey, validation and display (unit-tested)
+  src/settings.ts             settings file (unit-tested)
+  src/ui/settings.ts, ui/     settings window
+  scripts/make-icons.mjs      renders the tray icons from SVG
 extension/                    Browser extension (Manifest V3, plain JavaScript, no build step)
   background.js               service worker: connection, meeting registry, focus tracking, command relay
   content/common.js           shared content-script runtime
@@ -169,18 +205,20 @@ scripts/                      packaging and asset generation
 
 ### Protocol
 
-JSON text frames over `ws://127.0.0.1:<port>`, where the port is the first free one of 51234, 51235, 51236 and 51237. The extension is the client. Unknown message types are ignored on both sides.
+JSON text frames over `ws://127.0.0.1:<port>`, where the port is the first free one of 51234, 51235, 51236 and 51237 (the desktop app starts at 51235). The extension is the client. "Plugin" below means either host, the Stream Deck plugin or the desktop app. Unknown message types are ignored on both sides.
 
 | Direction | Type | Fields |
 | --- | --- | --- |
 | ext → plugin | `hello` | `version`, `clientId` (random UUID per browser profile) |
-| plugin → ext | `welcome` | `plugin` (`"co.anam.simplemute"`), `version`, `port`; sent in reply to `hello` so the extension can tell SimpleMute from anything else on a fallback port |
+| plugin → ext | `welcome` | `plugin` (`"co.anam.simplemute"`), `host` (`"streamdeck"` or `"desktop"`), `version`, `port`; sent in reply to `hello` so the extension can tell SimpleMute from anything else on a fallback port |
 | ext → plugin | `state` | `inMeeting`, `site`, `mic`, `camera`, `share` (`"on"`, `"off"`, `"unknown"`), `focused` |
 | ext → plugin | `ping` | keep-alive every 20 s |
 | plugin → ext | `command` | `id`, `action` (`"toggle"` or `"leave"`), `kind` (`"mic"`, `"camera"`, `"share"`, `"leave"`) |
 | ext → plugin | `result` | `id`, `ok`, optional `error` |
 
 Before opening a WebSocket, the extension probes each port with a plain HTTP request, which the plugin answers with `426 Upgrade Required`. This keeps the browser's error console clean while the Stream Deck app is closed. A port that answers the probe but sends no `welcome` within two seconds is skipped.
+
+**Host links.** A host with at least one extension connected also connects to every other SimpleMute host on the port list and speaks this same protocol as a client: `hello` with `peer: true`, then `state` for its own extension's meeting, answering `command` with `result`. The receiving host treats it like another browser profile. Only state from real extensions is relayed, and the link closes when the last extension disconnects.
 
 ### Fixing a selector
 
@@ -194,7 +232,7 @@ Pull requests with selector fixes or new site adapters are welcome.
 
 ### Customizing
 
-- **Ports:** `BRIDGE_PORTS` in `plugin/src/config.ts` and `PORTS` in `extension/background.js`. Change both.
+- **Ports:** `BRIDGE_PORTS` in `plugin/src/config.ts` and `PORTS` in `extension/background.js`. Change both. The desktop app's list (`DESKTOP_PORTS`) is derived from `BRIDGE_PORTS`.
 - **Plugin UUID:** `co.anam.simplemute` appears in `plugin/src/config.ts`, the plugin manifest, the plugin folder name, `plugin/package.json`, `plugin/rollup.config.mjs` and `plugin/scripts/make-icons.mjs`.
 - **Lock the bridge to one extension ID:** pin the extension ID with a `key` in `extension/manifest.json`, then replace the pattern in `isAllowedOrigin()` in `plugin/src/config.ts` with an exact match.
 

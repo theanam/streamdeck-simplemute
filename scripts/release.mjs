@@ -5,7 +5,7 @@
  *
  * Steps, in order; any failure stops the release before anything is committed:
  *   1. Working tree must be clean and on main; the tag must not exist yet.
- *   2. Writes the version into both manifests (extension x.y.z, plugin x.y.z.0).
+ *   2. Writes the version into both manifests (extension x.y.z, plugin x.y.z.0) and the desktop app's package files.
  *   3. Runs the full test suite.
  *   4. Builds the plugin bundle and both packages (npm run pack).
  *   5. Prepends the notes to the release-notes log in store/LISTING.md.
@@ -21,6 +21,7 @@ import { fileURLToPath } from "node:url";
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const extManifest = path.join(root, "extension", "manifest.json");
 const pluginManifest = path.join(root, "plugin", "co.anam.simplemute.sdPlugin", "manifest.json");
+const appPackages = [path.join(root, "app", "package.json"), path.join(root, "app", "package-lock.json")];
 const listing = path.join(root, "store", "LISTING.md");
 const assets = [path.join(root, "store", "elgato", "co.anam.simplemute.streamDeckPlugin"), path.join(root, "store", "chrome", "simplemute-extension.zip")];
 
@@ -62,6 +63,13 @@ ext.version = version;
 plugin.Version = `${version}.0`;
 writeFileSync(extManifest, JSON.stringify(ext, null, "\t") + "\n");
 writeFileSync(pluginManifest, JSON.stringify(plugin, null, "\t") + "\n");
+// The desktop app carries the same version; its installers are built separately (npm run dist in app/).
+for (const file of appPackages) {
+	const json = JSON.parse(readFileSync(file, "utf8"));
+	json.version = version;
+	if (json.packages?.[""]) json.packages[""].version = version;
+	writeFileSync(file, JSON.stringify(json, null, "\t") + "\n");
+}
 console.log(`Version ${previous} → ${version} (plugin ${plugin.Version})`);
 
 // 3. Tests. 4. Build and pack.

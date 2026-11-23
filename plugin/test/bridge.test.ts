@@ -139,7 +139,7 @@ describe("Bridge connections", () => {
 	it("welcomes a client after hello, naming the plugin and port", async () => {
 		const a = await hello("a");
 		const welcome = await a.next("welcome");
-		expect(welcome).toMatchObject({ type: "welcome", plugin: PLUGIN_UUID, port: bridge.port });
+		expect(welcome).toMatchObject({ type: "welcome", plugin: PLUGIN_UUID, host: "streamdeck", port: bridge.port });
 		expect(typeof welcome.version).toBe("string");
 	});
 
